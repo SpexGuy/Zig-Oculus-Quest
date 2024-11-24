@@ -28,7 +28,7 @@ export fn ANativeActivity_onCreate(activity: *android.ANativeActivity, savedStat
         if (len <= 0) {
             sdk_version = 0;
         } else {
-            const str = sdk_ver_str[0..@intCast(usize, len)];
+            const str = sdk_ver_str[0..@intCast(len)];
             sdk_version = std.fmt.parseInt(c_int, str, 10) catch 0;
         }
     }
@@ -83,7 +83,6 @@ const LogWriter = struct {
     const Writer = std.io.Writer(*LogWriter, Error, write);
 
     fn write(self: *LogWriter, buffer: []const u8) !usize {
-        var i: usize = 0;
         for (buffer) |char| {
             switch (char) {
                 '\n' => {
@@ -98,7 +97,7 @@ const LogWriter = struct {
                 },
             }
         }
-        return i;
+        return buffer.len;
     }
 
     fn flush(self: *LogWriter) !void {
@@ -171,7 +170,7 @@ fn makeNativeActivityGlue(comptime App: type) android.ANativeActivityCallbacks {
         fn invoke(activity: *android.ANativeActivity, comptime func: []const u8, args: anytype) void {
             if (@hasDecl(App, func)) {
                 if (activity.instance) |instance| {
-                    const result = @call(.{}, @field(App, func), .{@ptrCast(*App, @alignCast(@alignOf(App), instance))} ++ args);
+                    const result = @call(.{}, @field(App, func), .{@as(*App, @ptrCast(@alignCast(instance)))} ++ args);
                     switch (@typeInfo(@TypeOf(result))) {
                         .ErrorUnion => result catch |err| app_log.err("{s} returned error {s}", .{ func, @errorName(err) }),
                         .Void => {},
@@ -189,7 +188,7 @@ fn makeNativeActivityGlue(comptime App: type) android.ANativeActivityCallbacks {
             outSize.* = 0;
             if (@hasDecl(App, "onSaveInstanceState")) {
                 if (activity.instance) |instance| {
-                    const optional_slice = @ptrCast(*App, @alignCast(@alignOf(App), instance)).onSaveInstanceState(std.heap.c_allocator);
+                    const optional_slice = @as(*App, @ptrCast(@alignCast(instance))).onSaveInstanceState(std.heap.c_allocator);
                     if (optional_slice) |slice| {
                         outSize.* = slice.len;
                         return slice.ptr;
@@ -203,7 +202,7 @@ fn makeNativeActivityGlue(comptime App: type) android.ANativeActivityCallbacks {
 
         fn onDestroy(activity: *android.ANativeActivity) callconv(.C) void {
             if (activity.instance) |instance| {
-                const app = @ptrCast(*App, @alignCast(@alignOf(App), instance));
+                const app: *App = @ptrCast(@alignCast(instance));
                 app.deinit();
                 std.heap.c_allocator.destroy(app);
             }

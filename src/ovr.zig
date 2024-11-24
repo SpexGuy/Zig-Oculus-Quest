@@ -96,12 +96,12 @@ pub const Java = extern struct {
         return vrapi_GetSystemPropertyFloat(&java, propType);
     }
     pub fn getSystemPropertyFloatArray(java: Java, propType: SystemProperty, buffer: []f32) []f32 {
-        const len = vrapi_GetSystemPropertyFloatArray(&java, propType, buffer.ptr, @intCast(c_int, buffer.len));
-        return buffer[0..@intCast(usize, len)];
+        const len = vrapi_GetSystemPropertyFloatArray(&java, propType, buffer.ptr, @intCast(buffer.len));
+        return buffer[0..@intCast(len)];
     }
     pub fn getSystemPropertyInt64Array(java: Java, propType: SystemProperty, buffer: []i64) []i64 {
-        const len = vrapi_GetSystemPropertyInt64Array(&java, propType, buffer.ptr, @intCast(c_int, buffer.len));
-        return buffer[0..@intCast(usize, len)];
+        const len = vrapi_GetSystemPropertyInt64Array(&java, propType, buffer.ptr, @intCast(buffer.len));
+        return buffer[0..@intCast(len)];
     }
     pub fn getSystemPropertyString(java: Java, propType: SystemProperty) ?[*:0]const u8 {
         return vrapi_GetSystemPropertyString(&java, propType);
@@ -171,7 +171,7 @@ pub const Error_NotReady: c_int = -1053;
 pub const Error_Unavailable: c_int = -1054;
 pub const ErrorResult = c_int;
 
-pub const OvrError = error {
+pub const OvrError = error{
     Ovr_Unknown,
     Ovr_OutOfMemory,
     Ovr_DeviceUnavailable,
@@ -196,13 +196,13 @@ pub fn decodeError(err: Result) OvrError {
         Error_NotInitialized,
         Error_InvalidOperation,
         Error_InvalidParameter,
-        => |err| {
-            _ = err; // for debugging
+        => |err2| {
+            _ = err2; // for debugging
             if (std.debug.runtime_safety) unreachable;
             return OvrError.Ovr_Unknown;
         },
-        else => |err| {
-            _ = err; // for debugging
+        else => |err2| {
+            _ = err2; // for debugging
             return OvrError.Ovr_Unknown;
         },
     }
@@ -769,7 +769,7 @@ pub const Mobile = opaque {
         result: Result,
     } {
         var count: u32 = 0;
-        const result = vrapi_GetBoundaryGeometry(ovr, @intCast(u32, buffer.len), &count, buffer.ptr);
+        const result = vrapi_GetBoundaryGeometry(ovr, @intCast(buffer.len), &count, buffer.ptr);
         return .{
             .valid_geo = buffer[0..std.math.min(count, buffer.len)],
             .full_count = count,
@@ -854,8 +854,8 @@ pub const RigidBodyPosef = extern struct {
     PredictionInSeconds: f64 = 0,
 };
 
-pub const TrackingStatus = packed struct {
-    orientation_tracked: bool align(4) = false,
+pub const TrackingStatus = packed struct(u32) {
+    orientation_tracked: bool = false,
     position_tracked: bool = false,
     orientation_valid: bool = false,
     position_valid: bool = false,
@@ -978,16 +978,16 @@ pub const TextureSamplerState = extern struct {
     }
 };
 
-pub const AndroidSurfaceSwapChainFlags = packed struct {
-    protected: bool align(8) = false,
+pub const AndroidSurfaceSwapChainFlags = packed struct(u64) {
+    protected: bool = false,
     synchronous: bool = false,
     use_timestamps: bool = false,
     __pad: u61 = 0,
 };
 
 pub const TextureSwapChain = opaque {
-    pub const default = @intToPtr(*TextureSwapChain, 1);
-    pub const default_loading_icon = @intToPtr(*TextureSwapChain, 2);
+    pub const default: *TextureSwapChain = @ptrFromInt(1);
+    pub const default_loading_icon: *TextureSwapChain = @ptrFromInt(2);
 
     pub fn create4(createInfo: SwapChainCreateInfo) ?*TextureSwapChain {
         return vrapi_CreateTextureSwapChain4(&createInfo);
@@ -999,7 +999,7 @@ pub const TextureSwapChain = opaque {
     pub const createAndroidSurfaceSwapChain = vrapi_CreateAndroidSurfaceSwapChain;
     pub const createAndroidSurfaceSwapChain2 = vrapi_CreateAndroidSurfaceSwapChain2;
     pub fn createAndroidSurfaceSwapChain3(width: c_int, height: c_int, flags: AndroidSurfaceSwapChainFlags) ?*TextureSwapChain {
-        return vrapi_CreateAndroidSurfaceSwapChain3(width, height, @bitCast(u64, flags));
+        return vrapi_CreateAndroidSurfaceSwapChain3(width, height, @bitCast(flags));
     }
 
     pub const destroy = vrapi_DestroyTextureSwapChain;
@@ -1029,13 +1029,13 @@ pub const TextureSwapChain = opaque {
     extern fn vrapi_GetTextureSwapChainSamplerState(chain: *TextureSwapChain, samplerState: *TextureSamplerState) Result;
 };
 
-pub const SwapChainCreateFlags = packed struct {
-    subsampled: bool align(8) = false,
+pub const SwapChainCreateFlags = packed struct (u64) {
+    subsampled: bool = false,
     __pad: u63 = 0,
 };
 
-pub const SwapChainUsageFlags = packed struct {
-    color_attachment: bool align(8) = false,
+pub const SwapChainUsageFlags = packed struct (u64) {
+    color_attachment: bool = false,
     depth_stencil_attachment: bool = false,
     __pad: u62 = 0,
 };
@@ -1052,8 +1052,8 @@ pub const SwapChainCreateInfo = extern struct {
     UsageFlags: SwapChainUsageFlags,
 };
 
-pub const FrameFlags = packed struct {
-    __pad0: u1 align(4) = 0,
+pub const FrameFlags = packed struct (u32) {
+    __pad0: u1 = 0,
     flush: bool = false,
     final: bool = false,
     __pad1: u3 = 0,
@@ -1061,8 +1061,8 @@ pub const FrameFlags = packed struct {
     __pad2: u25 = 0,
 };
 
-pub const FrameLayerFlags = packed struct {
-    __pad0: u1 align(4) = 0,
+pub const FrameLayerFlags = packed struct (u32) {
+    __pad0: u1 = 0,
     chromatic_aberration_correction: bool = false,
     fixed_to_view: bool = false,
     spin: bool = false,
@@ -1307,12 +1307,12 @@ pub const EventHeader = extern struct {
 
     pub fn cast(self: *@This(), comptime EventT: type) *EventT {
         std.debug.assert(self.EventType == EventT.tag);
-        return @ptrCast(*EventT, self);
+        return @ptrCast(self);
     }
 
     pub fn tryCast(self: *@This(), comptime EventT: type) ?*EventT {
         if (self.EventType != EventT.tag) return null;
-        return @ptrCast(*EventT, self);
+        return @ptrCast(self);
     }
 };
 
@@ -1368,8 +1368,8 @@ pub const LARGEST_EVENT_TYPE = EventDataBuffer;
 pub const MAX_EVENT_SIZE = @sizeOf(LARGEST_EVENT_TYPE);
 pub const MAX_EVENT_ALIGN = @alignOf(LARGEST_EVENT_TYPE);
 
-pub const Buttons = packed struct {
-    a: bool align(4) = false,
+pub const Buttons = packed struct (u32) {
+    a: bool = false,
     b: bool = false,
     r_thumb: bool = false,
     r_shoulder: bool = false,
@@ -1397,8 +1397,8 @@ pub const Buttons = packed struct {
     joystick: bool = false,
 };
 
-pub const Touches = packed struct {
-    a: bool align(4) = false,
+pub const Touches = packed struct (u32) {
+    a: bool = false,
     b: bool = false,
     x: bool = false,
     y: bool = false,
@@ -1433,8 +1433,8 @@ pub const ControllerType = enum(u32) {
     _,
 };
 
-pub const ControllerTypes = packed struct {
-    reserved0: bool align(4) = false,
+pub const ControllerTypes = packed struct (u32) {
+    reserved0: bool = false,
     reserved1: bool = false,
     tracked_remote: bool = false,
     __pad0: u2 = 0,
@@ -1446,7 +1446,7 @@ pub const ControllerTypes = packed struct {
     __pad3: u16 = 0,
 
     pub fn has(self: @This(), ct: ControllerType) bool {
-        return @bitCast(u32, self) & @enumToInt(ct) != 0;
+        return @as(u32, @bitCast(self)) & @intFromEnum(ct) != 0;
     }
 };
 
@@ -1460,8 +1460,8 @@ pub const InputCapabilityHeader = extern struct {
     DeviceID: DeviceID,
 };
 
-pub const ControllerCapabilities = packed struct {
-    has_orientation_tracking: bool align(4) = false,
+pub const ControllerCapabilities = packed struct (u32) {
+    has_orientation_tracking: bool = false,
     has_position_tracking: bool = false,
     left_hand: bool = false,
     right_hand: bool = false,
@@ -1539,8 +1539,8 @@ pub const InputStateTrackedRemote = extern struct {
     JoystickNoDeadZone: Vector2f,
 };
 
-pub const InputStateStandardPointerStatus = packed struct {
-    __pad0: u1 align(4) = 0,
+pub const InputStateStandardPointerStatus = packed struct (u32) {
+    __pad0: u1 = 0,
     pointer_valid: bool = false,
     menu_pressed: bool = false,
     __pad1: u29 = 0,
@@ -1563,14 +1563,14 @@ pub const Handedness = enum(u32) {
     _,
 };
 
-pub const HandCapabilities = packed struct {
-    left_hand: bool align(4) = false,
+pub const HandCapabilities = packed struct (u32) {
+    left_hand: bool = false,
     right_hand: bool = false,
     __pad0: u30 = 0,
 };
 
-pub const HandStateCapabilities = packed struct {
-    pinch_index: bool align(4) = false,
+pub const HandStateCapabilities = packed struct (u32) {
+    pinch_index: bool = false,
     pinch_middle: bool = false,
     pinch_ring: bool = false,
     pinch_pinky: bool = false,
@@ -1668,8 +1668,8 @@ pub const HandConstants = struct {
     pub const max_capsules = HandBone.max_skinnable;
 };
 
-pub const InputStateHandStatus = packed struct {
-    __pad0: u1 align(4) = 0,
+pub const InputStateHandStatus = packed struct (u32) {
+    __pad0: u1 = 0,
     pointer_valid: bool = false,
     index_pinching: bool = false,
     middle_pinching: bool = false,
@@ -1737,11 +1737,11 @@ pub const HandMesh_V1 = extern struct {
 pub const HandMesh = HandMesh_V1;
 
 pub fn radiansFromDegrees(arg_deg: f32) f32 {
-    var deg = arg_deg;
+    const deg = arg_deg;
     return (deg * 3.1415927410125732) / 180.0;
 }
 pub fn degreesFromRadians(arg_rad: f32) f32 {
-    var rad = arg_rad;
+    const rad = arg_rad;
     return (rad * 180.0) / 3.1415927410125732;
 }
 

@@ -21,7 +21,7 @@ pub const EGLContext = struct {
     pub fn init(version: Version) !Self {
         const EGLint = c.EGLint;
 
-        var egl_display = c.eglGetDisplay(null);
+        const egl_display = c.eglGetDisplay(null);
         if (egl_display == null) {
             std.log.err("Error: No display found!\n", .{});
             return error.FailedToInitializeEGL;
@@ -80,7 +80,7 @@ pub const EGLContext = struct {
 
         const context_attribute_list = [_]EGLint{ c.EGL_CONTEXT_CLIENT_VERSION, 2, c.EGL_NONE };
 
-        var context = c.eglCreateContext(egl_display, config, null, &context_attribute_list);
+        const context = c.eglCreateContext(egl_display, config, null, &context_attribute_list);
         if (context == null) {
             log.err("Error: eglCreateContext failed: 0x{X:0>4}\n", .{c.eglGetError()});
             return error.FailedToInitializeEGL;

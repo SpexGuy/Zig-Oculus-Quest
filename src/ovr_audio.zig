@@ -1,76 +1,76 @@
 //! Copyright © Facebook Technologies, LLC and its affiliates. All rights reserved.
 //! Your use of this SDK or tool is subject to the Oculus SDK License Agreement, available at https://developer.oculus.com/licenses/oculussdk/
 //!
-//! 
+//!
 //! \section intro_sec Introduction
-//! 
+//!
 //! The OVRAudio API is a C/C++ interface that implements HRTF-based spatialization
 //! and optional room effects. Your application can directly use this API, though
 //! most developers will access it indirectly via one of our plugins for popular
 //! middleware such as FMOD, Wwise, and Unity.  Starting with Unreal Engine 4.8 it
 //! will also be available natively.
-//! 
+//!
 //! OVRAudio is a low-level API, and as such, it does not buffer or manage sound
 //! state for applications. It positions sounds by filtering incoming monophonic
 //! audio buffers and generating floating point stereo output buffers. Your
 //! application must then mix, convert, and feed this signal to the appropriate
 //! audio output device.
-//! 
+//!
 //! OVRAudio does not handle audio subsystem configuration and output. It is up to
 //! developers to implement this using either a low-level system interface
 //! (e.g., DirectSound, WASAPI, CoreAudio, ALSA) or a high-level middleware
 //! package (e.g,  FMOD, Wwise, Unity).
-//! 
+//!
 //! If you are unfamiliar with the concepts behind audio and virtual reality, we
 //! strongly recommend beginning with the companion guide
 //! *Introduction to Virtual Reality Audio*.
-//! 
+//!
 //! \section sysreq System Requirements
-//! 
+//!
 //! -Windows 7 and 8.x (32 and 64-bit)
 //! -Android
 //! -Mac OS X 10.9+
-//! 
+//!
 //! \section installation Installation
-//! 
+//!
 //! OVRAudio is distributed as a compressed archive. To install, unarchive it in
 //! your development tree and update your compiler include and lib paths
 //! appropriately.
-//! 
+//!
 //! When deploying an application on systems that support shared libraries, you
 //! must ensure that the appropriate DLL/shared library is in the same directory
 //! as your application (Android uses static libraries).
-//! 
+//!
 //! \section multithreading Multithreading
-//! 
+//!
 //! OVRAudio does not create multiple threads  and uses a per-context mutex for
 //! safe read/write access via the API functions from different threads.  It is the
 //! application's responsibility to coordinate context management between different
 //! threads.
-//! 
+//!
 //! \section using Using OVRAudio
-//! 
+//!
 //! This section covers the basics of using OVRAudio in your game or application.
-//! 
+//!
 //! \subsection Initialization
-//! 
+//!
 //! The following code sample illustrates how to initialize OVRAudio.
-//! 
+//!
 //! Contexts contain the state for a specific spatializer instance.  In most cases
 //! you will only need a single context.
-//! 
+//!
 //! \code{.zig}
 //! const std = @import("std");
 //! const android = @import("android");
 //! const audio = android.ovr.audio;
-//! 
+//!
 //! var ctx: audio.Context = undefined;
-//! 
+//!
 //! fn setup() !void {
 //!     // Version checking is not strictly necessary but it's a good idea!
 //!     const ver = audio.getVersion();
 //!     std.debug.print("Using OVRAudio: {s}\n", .{});
-//! 
+//!
 //!     if ( ver.major != audio.major_version ||
 //!          ver.minor != audio.minor_version ) {
 //!       std.debug.print(
@@ -85,11 +85,11 @@
 //!       .max_num_sources = 16,
 //!     });
 //! }
-//! 
+//!
 //! \endcode
-//! 
+//!
 //! \subsection gflags Global Flags
-//! 
+//!
 //! A few global flags control OVRAudio's implementation.  These are managed with
 //! Context.enable(..) and the appropriate flag:
 //! - .simple_room_modeling: Enables box room modeling of
@@ -100,44 +100,44 @@
 //! - .randomize_reverb: (requires .simple_room_modeling
 //! and .late_reverberation) Randomizes reverberation tiles, creating
 //! a more natural sound.
-//! 
+//!
 //! \subsection sourcemanagement Audio Source Management
-//! 
+//!
 //! OVRAudio maintains a set of N audio sources, where N is determined by the value
 //! specified in ContextConfiguration.max_num_sources passed to
 //! Context.create(..).
-//! 
+//!
 //! Each source is associated with a set of parameter, such as:
 //! - position (Context.setAudioSourcePosition)
 //! - attenuation range (Context.setAudioSourceRange)
 //! - flags (Context.setAudioSourceFlags)
 //! - attenuation mode (Context.setAudioSourceAttenuationMode)
-//! 
+//!
 //! These may be changed at any time prior to a call to the spatialization APIs.  The
 //! source index (0..N-1) is a parameter to the above functions.
-//! 
+//!
 //! Note: Supplying position values (such as nan, inf) will return an ovrError,
 //! while denormals will be flushed to zero.
-//! 
+//!
 //! Note: Some lingering states such as late reverberation tails may carry over between
 //! calls to the spatializer.  If you dynamically change source sounds bound to an audio
 //! source (for example, you have a pool of OVRAudio sources), you will need to call
 //! ovrAudio_ResetAudioSource to avoid any artifacts.
-//! 
+//!
 //! \subsection attenuation Attenuation
-//! 
+//!
 //! The volume of a sound is attenuated over distance, and this can be modeled in
 //! different ways.  By default, OVRAudio does not perform any attenuation, as the most
 //! common use case is an application or middleware defined attenuation curve.
-//! 
+//!
 //! If you want OVRAudio to attenuate volume based on distance between the sound
 //! source and listener, call Context.setAudioSourceAttenuationMode with the
 //! the appropriate mode.  OVRAudio can also scale volume by a fixed value using
 //! SourceAttenuationMode.fixed.  If, for example, you have computed the
 //! attenuation factor and would like OVRAudio to apply it during spatialization.
-//! 
+//!
 //! \subsection sourceflags Audio Source Flags
-//! 
+//!
 //! You may define properties of specific audio sources by setting appropriate flags
 //! using the Context.setAudioSourceFlags API.  These flags include:
 //! - SourceFlag.wide_band_hint: Set this to help mask certain artifacts for
@@ -148,9 +148,9 @@
 //! - SourceFlag.direct_time_of_arrival: Simulate travel time for a sound.  This
 //! is physicaly correct, but may be perceived as less realistic, as games and media
 //! commonly represent sound travel as instantaneous.
-//! 
+//!
 //! \subsection sourcesize Audio Source Size
-//! 
+//!
 //! OVRAudio treats sound sources as infinitely small point sources by default.
 //! This works in most cases, but when a source approaches the listener it may sound
 //! incorret, as if the sound were coming from between the listener's ears.  You may
@@ -158,28 +158,28 @@
 //! with the flag SourceProperty.diameter.  As the listener enters the
 //! sphere, the sounds seems to come from a wider area surrounding the listener's
 //! head.
-//! 
+//!
 //! \subsection envparm Set Environmental Parameters
-//! 
+//!
 //! As the listener transitions into different environments, you can reconfigure the
 //! environment effects parameters.  You may begin by simply inheriting the default
 //! values or setting the values globally a single time.
-//! 
+//!
 //! NOTE: Reflections/reverberation must be enabled
-//! 
+//!
 //! \code{.zig}
 //! fn enterRoom( float w, float h, float d, float r ) void {
 //!      ovrAudioBoxRoomParameters brp = {};
-//! 
+//!
 //!      brp.brp_Size = sizeof( brp );
 //!      brp.brp_ReflectLeft = brp.brp_ReflectRight =
 //!      brp.brp_ReflectUp = brp.brp_ReflectDown =
 //!      brp.brp_ReflectFront = brp.brp_ReflectBehind = r;
-//! 
+//!
 //!      brp.brp_Width = w;
 //!      brp.brp_Height = h;
 //!      brp.brp_Depth = d;
-//! 
+//!
 //!      ctx.setSimpleBoxRoomParameters(.{
 //!          .reflect_left = r,
 //!          .reflect_right = r,
@@ -195,9 +195,9 @@
 //!      };
 //! }
 //! \endcode
-//! 
+//!
 //! \subsection headtracking Head Tracking (Optional)
-//! 
+//!
 //! You may specify the listener's pose state using values retrieved directly from
 //! the HMD using LibOVR:
 //! \code{.zig}
@@ -207,14 +207,14 @@
 //!    };
 //! }
 //! \endcode
-//! 
+//!
 //! All sound sources are transformed with reference to the specified pose so that
 //! they remain positioned correctly relative to the listener. If you do not call
 //! this function, the listener is assumed to be at (0,0,0) and looking forward
 //! (down the -Z axis), and that all sounds are in listener-relative coordinates.
-//! 
+//!
 //! \subsection spatialization Applying 3D Spatialization
-//! 
+//!
 //! Applying 3D spatialiazation consists of looping over all of your sounds,
 //! copying their data into intermediate buffers, and passing them to the
 //! positional audio engine. It will in turn process the sounds with the
@@ -226,10 +226,10 @@
 //!    // we're just showing them declared like this
 //!    var flags: u32 = 0;
 //!    var status: u32 = 0;
-//! 
+//!
 //!    var outbuffer: [ INPUT_BUFFER_SIZE * 2 ]f32 = undefined;
 //!    var inbuffer: [ INPUT_BUFFER_SIZE ]f32 = undefined;
-//! 
+//!
 //!    var i: usize = 0;
 //!    while ( i < num_sounds ) : ( i += 1 ) {
 //!       // Set the sound's position in space (using OVR coordinates)
@@ -238,22 +238,22 @@
 //!       // by that as well
 //!       ctx.setAudioSourcePos( i,
 //!          sounds[ i ].X, sounds[ i ].Y, sounds[ i ].Z );
-//! 
+//!
 //!       // This sets the attenuation range from max volume to silent
 //!       // NOTE: attenuation can be disabled or enabled
 //!       ctx.setAudioSourceRange( i,
 //!          sounds[ i ].RangeMin, sounds[ i ].RangeMax );
-//! 
+//!
 //!       // Grabs the next chunk of data from the sound, looping etc.
 //!       // as necessary.  This is application specific code.
 //!       sounds[ i ].GetSoundData( &inbuffer );
-//! 
+//!
 //!       // Spatialize the sound into the output buffer.  Note that there
 //!       // are two APIs, one for interleaved sample data and another for
 //!       // separate left/right sample data
 //!       ctx.spatializeMonoSourceInterleaved( i,
 //!           &status, &outbuffer, &inbuffer );
-//! 
+//!
 //!       // Do some mixing
 //!       if (i == 0) {
 //!           for (outbuffer) |v, j| MixBuffer[ j ] = v;
@@ -261,32 +261,32 @@
 //!           for (outbuffer) |v, j| MixBuffer[ j ] += v;
 //!       }
 //!    }
-//! 
+//!
 //!    // From here we'd send the MixBuffer on for more processing or
 //!    // final device output
-//! 
+//!
 //!    playMixBuffer(MixBuffer);
 //! }
 //! \endcode
-//! 
+//!
 //! At that point we have spatialized sound mixed into our output buffer.
-//! 
+//!
 //! \subsection reverbtails Finishing Reverb Tails
-//! 
+//!
 //! If late reverberation and simple box room modeling are enabled then the there
 //! will be more output for the reverberation tail after the input sound has finished.
 //! To ensure that the reverberation tail is not cut off, you can continue to feed the
 //! spatialization functions with silence (e.g. NULL source data) after all of the
 //! input data has been processed to get the rest of the output. When the tail has
 //! finished the OutStatus will contain SpatializationStatus.finished flag.
-//! 
+//!
 //! This correction should occur at the final output stage. In other words, it should be
 //! applied directly on the stereo outputs and not on each sound.
-//! 
+//!
 //! \subsection shutdown Shutdown
-//! 
+//!
 //! When you are no longer using OVRAudio, shut it down by destroying any contexts.
-//! 
+//!
 //! \code
 //! fn shutdownOvrAudio() void {
 //!    ctx.destroy();]
@@ -402,8 +402,8 @@ pub const PATCH_VERSION = 0;
 /// Audio source flags
 ///
 /// \see Context.setAudioSourceFlags
-pub const SourceFlags = packed struct {
-    __align: u0 align(4) = 0,
+pub const SourceFlags = packed struct (u32) {
+    __align: u0 = 0,
 
     __pad0: u4 = 0,
     /// Wide band signal (music, voice, noise, etc.)
@@ -414,7 +414,7 @@ pub const SourceFlags = packed struct {
     _deprecated_bass_compensation: bool = false,
     /// Time of arrival delay for the direct signal
     direct_time_of_arrival: bool = false,
-    
+
     /// Disable reflections and reverb for a single AudioSource
     reflections_disabled: bool = false,
     /// Stereo AudioSource, INTERNAL USE ONLY
@@ -530,7 +530,7 @@ pub const AmbisonicOrder = enum (i32) {
     _,
 
     pub fn channels(self: @This()) u32 {
-        return ([_]u32{ 1, 4, 9 })[@intCast(u32, @enumToInt(self))];
+        return ([_]u32{ 1, 4, 9 })[@intCast(@intFromEnum(self))];
     }
 };
 
@@ -636,7 +636,7 @@ pub const MaterialPreset = enum (u32) {
     // zig fmt: on
 
     pub inline fn getReflectionBands(self: @This()) Bands {
-        return presets[@enumToInt(self)];
+        return presets[@intFromEnum(self)];
     }
 };
 
@@ -703,7 +703,7 @@ pub fn getVersion() Version {
 /// \see ovrAudio_FreeSamples
 ///
 pub inline fn allocSamples(num: usize) error{OvrAudio_OutOfMemory}![]f32 {
-    const ptr = raw.ovrAudio_AllocSamples(@intCast(i32, num))
+    const ptr = raw.ovrAudio_AllocSamples(@intCast(num))
         orelse return error.OvrAudio_OutOfMemory;
     return ptr[0..num];
 }
@@ -767,7 +767,7 @@ pub fn processQuadBinaural(
     num_samples: usize,
     out_buffer: [*]f32,
 ) !void {
-    const rc = raw.ovrAudio_ProcessQuadBinaural(forward_lr, right_lr, back_lr, left_lr, look_dir_x, look_dir_y, look_dir_z, @intCast(i32, num_samples), out_buffer);
+    const rc = raw.ovrAudio_ProcessQuadBinaural(forward_lr, right_lr, back_lr, left_lr, look_dir_x, look_dir_y, look_dir_z, @intCast(num_samples), out_buffer);
     if (rc == Success) return;
     return decodeError(rc);
 }
@@ -793,7 +793,7 @@ pub fn monoToAmbisonic(
     out_ambisonic: []f32,
 ) OvrAudioError!void {
     assert(out_ambisonic.len >= in_mono.len * order.channels());
-    const rc = raw.ovrAudio_MonoToAmbisonic(in_mono.ptr, dir_x, dir_y, dir_z, format, order, out_ambisonic.ptr, @intCast(i32, in_mono.len));
+    const rc = raw.ovrAudio_MonoToAmbisonic(in_mono.ptr, dir_x, dir_y, dir_z, format, order, out_ambisonic.ptr, @intCast(in_mono.len));
     if (rc == Success) return;
     return decodeError(rc);
 }
@@ -857,7 +857,7 @@ pub const Context = opaque{
     /// \return Returns an ovrResult indicating success or failure
     ///
     pub fn enable(self: *Context, what: Enable, enabled: bool) OvrAudioError!void {
-        const rc = raw.ovrAudio_Enable(self, what, @boolToInt(enabled));
+        const rc = raw.ovrAudio_Enable(self, what, @intFromBool(enabled));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1082,7 +1082,7 @@ pub const Context = opaque{
     /// \return Returns an ovrResult indicating success or failure
     ///
     pub fn resetAudioSource(self: *Context, sound: u32) OvrAudioError!void {
-        const rc = raw.ovrAudio_ResetAudioSource(self, @intCast(i32, sound));
+        const rc = raw.ovrAudio_ResetAudioSource(self, @intCast(sound));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1099,7 +1099,7 @@ pub const Context = opaque{
     /// \see ovrAudio_SetAudioSourceRange
     ///
     pub fn setAudioSourcePos(self: *Context, sound: u32, pos: ovr.Vector3f) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioSourcePos(self, @intCast(i32, sound), pos.x, pos.y, pos.z);
+        const rc = raw.ovrAudio_SetAudioSourcePos(self, @intCast(sound), pos.x, pos.y, pos.z);
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1117,7 +1117,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourcePos(self: *Context, sound: u32) OvrAudioError!ovr.Vector3f {
         var result: ovr.Vector3f = undefined;
-        const rc = raw.ovrAudio_GetAudioSourcePos(self, @intCast(i32, sound), &result.x, &result.y, &result.z);
+        const rc = raw.ovrAudio_GetAudioSourcePos(self, @intCast(sound), &result.x, &result.y, &result.z);
         if (rc == Success) return result;
         return decodeError(rc);
     }
@@ -1133,7 +1133,7 @@ pub const Context = opaque{
     /// \see ovrAudio_SetAudioSourcePos
     ///
     pub fn setAudioSourceRange(self: *Context, sound: u32, range_min: f32, range_max: f32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioSourceRange(self, @intCast(i32, sound), range_min, range_max);
+        const rc = raw.ovrAudio_SetAudioSourceRange(self, @intCast(sound), range_min, range_max);
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1155,7 +1155,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourceRange(self: *Context, sound: u32) OvrAudioError!AudioSourceRange {
         var result: AudioSourceRange = undefined;
-        const rc = raw.ovrAudio_GetAudioSourceRange(self, @intCast(i32, sound), &result.min, &result.max);
+        const rc = raw.ovrAudio_GetAudioSourceRange(self, @intCast(sound), &result.min, &result.max);
         if (rc == Success) return result;
         return decodeError(rc);
     }
@@ -1170,7 +1170,7 @@ pub const Context = opaque{
     /// \see ovrAudio_SetAudioSourcePos
     ///
     pub fn setAudioSourceRadius(self: *Context, sound: u32, radius: f32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioSourceRadius(self, @intCast(i32, sound), radius);
+        const rc = raw.ovrAudio_SetAudioSourceRadius(self, @intCast(sound), radius);
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1187,7 +1187,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourceRadius(self: *Context, sound: u32) OvrAudioError!f32 {
         var radius: f32 = 0;
-        const rc = raw.ovrAudio_GetAudioSourceRadius(self, @intCast(i32, sound), &radius);
+        const rc = raw.ovrAudio_GetAudioSourceRadius(self, @intCast(sound), &radius);
         if (rc == Success) return radius;
         return decodeError(rc);
     }
@@ -1202,7 +1202,7 @@ pub const Context = opaque{
     /// \see ovrAudio_SetAudioSourcePos
     ///
     pub fn setAudioReverbSendLevel(self: *Context, sound: u32, level: f32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioReverbSendLevel(self, @intCast(i32, sound), level);
+        const rc = raw.ovrAudio_SetAudioReverbSendLevel(self, @intCast(sound), level);
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1219,7 +1219,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioReverbSendLevel(self: *Context, sound: u32) OvrAudioError!f32 {
         var level: f32 = 0;
-        const rc = raw.ovrAudio_GetAudioReverbSendLevel(self, @intCast(i32, sound), &level);
+        const rc = raw.ovrAudio_GetAudioReverbSendLevel(self, @intCast(sound), &level);
         if (rc == Success) return level;
         return decodeError(rc);
     }
@@ -1233,7 +1233,7 @@ pub const Context = opaque{
     /// \return Returns an ovrResult indicating success or failure
     ///
     pub fn setAudioSourceFlags(self: *Context, sound: u32, flags: SourceFlags) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioSourceFlags(self, @intCast(i32, sound), @bitCast(u32, flags));
+        const rc = raw.ovrAudio_SetAudioSourceFlags(self, @intCast(sound), @bitCast(flags));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1247,8 +1247,8 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourceFlags(self: *Context, sound: u32) OvrAudioError!SourceFlags {
         var result: u32 = 0;
-        const rc = raw.ovrAudio_GetAudioSourceFlags(self, @intCast(i32, sound), &result);
-        if (rc == Success) return @bitCast(SourceFlags, result);
+        const rc = raw.ovrAudio_GetAudioSourceFlags(self, @intCast(sound), &result);
+        if (rc == Success) return @bitCast(result);
         return decodeError(rc);
     }
 
@@ -1263,7 +1263,7 @@ pub const Context = opaque{
     /// \return Returns an ovrResult indicating success or failure
     ///
     pub fn setAudioSourceAttenuationMode(self: *Context, sound: u32, mode: SourceAttenuationMode, source_gain: f32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetAudioSourceAttenuationMode(self, @intCast(i32, sound), mode, source_gain);
+        const rc = raw.ovrAudio_SetAudioSourceAttenuationMode(self, @intCast(sound), mode, source_gain);
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1280,7 +1280,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourceAttenuationMode(self: *Context, sound: u32) OvrAudioError!AttenuationParams {
         var res: AttenuationParams = undefined;
-        const rc = raw.ovrAudio_GetAudioSourceAttenuationMode(self, @intCast(i32, sound), &res.mode, &res.source_gain);
+        const rc = raw.ovrAudio_GetAudioSourceAttenuationMode(self, @intCast(sound), &res.mode, &res.source_gain);
         if (rc == Success) return res;
         return decodeError(rc);
     }
@@ -1301,7 +1301,7 @@ pub const Context = opaque{
     ///
     pub fn getAudioSourceOverallGain(self: *Context, sound: u32) OvrAudioError!f32 {
         var gain: f32 = 0;
-        const rc = raw.ovrAudio_GetAudioSourceOverallGain(self, @intCast(i32, sound), &gain);
+        const rc = raw.ovrAudio_GetAudioSourceOverallGain(self, @intCast(sound), &gain);
         if (rc == Success) return gain;
         return decodeError(rc);
     }
@@ -1324,8 +1324,8 @@ pub const Context = opaque{
         in_mono: [*]const f32,
     ) OvrAudioError!SpatializationStatus {
         var status: u32 = 0;
-        const rc = raw.ovrAudio_SpatializeMonoSourceInterleaved(self, @intCast(i32, sound), &status, out_interleaved, in_mono);
-        if (rc == Success) return @bitCast(SpatializationStatus, status);
+        const rc = raw.ovrAudio_SpatializeMonoSourceInterleaved(self, @intCast(sound), &status, out_interleaved, in_mono);
+        if (rc == Success) return @bitCast(status);
         return decodeError(rc);
     }
 
@@ -1349,8 +1349,8 @@ pub const Context = opaque{
         in_mono: [*]const f32,
     ) OvrAudioError!SpatializationStatus {
         var status: u32 = 0;
-        const rc = raw.ovrAudio_SpatializeMonoSourceLR(self, @intCast(i32, sound), &status, out_left, out_right, in_mono);
-        if (rc == Success) return @bitCast(SpatializationStatus, status);
+        const rc = raw.ovrAudio_SpatializeMonoSourceLR(self, @intCast(sound), &status, out_left, out_right, in_mono);
+        if (rc == Success) return @bitCast(status);
         return decodeError(rc);
     }
 
@@ -1369,7 +1369,7 @@ pub const Context = opaque{
     ) OvrAudioError!SpatializationStatus {
         var status: u32 = 0;
         const rc = raw.ovrAudio_MixInSharedReverbLR(self, &status, out_left, out_right);
-        if (rc == Success) return @bitCast(SpatializationStatus, status);
+        if (rc == Success) return @bitCast(status);
         return decodeError(rc);
     }
 
@@ -1386,7 +1386,7 @@ pub const Context = opaque{
     ) OvrAudioError!SpatializationStatus {
         var status: u32 = 0;
         const rc = raw.ovrAudio_MixInSharedReverbInterleaved(self, &status, out_interleaved);
-        if (rc == Success) return @bitCast(SpatializationStatus, status);
+        if (rc == Success) return @bitCast(status);
         return decodeError(rc);
     }
 
@@ -1488,7 +1488,7 @@ pub const Context = opaque{
         order: AmbisonicOrder,
     ) OvrAudioError!*AmbisonicStream {
         var res: ?*AmbisonicStream = null;
-        const rc = raw.ovrAudio_CreateAmbisonicStream(self, @intCast(i32, sample_rate), @intCast(i32, audio_buffer_length), format, order, &res);
+        const rc = raw.ovrAudio_CreateAmbisonicStream(self, @intCast(sample_rate), @intCast(audio_buffer_length), format, order, &res);
         if (rc == Success and res != null) return res.?;
         return decodeError(rc);
     }
@@ -1505,7 +1505,7 @@ pub const Context = opaque{
         out_interleaved: [*]f32,
         num_samples: usize,
     ) OvrAudioError!void {
-        const rc = raw.ovrAudio_ProcessAmbisonicStreamInterleaved(self, stream, in_ambisonic_data, out_interleaved, @intCast(i32, num_samples));
+        const rc = raw.ovrAudio_ProcessAmbisonicStreamInterleaved(self, stream, in_ambisonic_data, out_interleaved, @intCast(num_samples));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1516,7 +1516,7 @@ pub const Context = opaque{
     /// \param Enabled[in] whether the profiler is enabled
     ///
     pub fn setProfilerEnabled(self: *Context, enabled: bool) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetProfilerEnabled(self, @boolToInt(enabled));
+        const rc = raw.ovrAudio_SetProfilerEnabled(self, @intFromBool(enabled));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1562,7 +1562,7 @@ pub const Context = opaque{
     /// \param RaysPerSecond[in] number of ray casts per second, default = 256
     ///
     pub fn setDynamicRoomRaysPerSecond(self: *Context, rays_per_second: u32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetDynamicRoomRaysPerSecond(self, @intCast(i32, rays_per_second));
+        const rc = raw.ovrAudio_SetDynamicRoomRaysPerSecond(self, @intCast(rays_per_second));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1595,7 +1595,7 @@ pub const Context = opaque{
     /// \param RayCacheSize[in] number of rays to cache, default = 512
     ///
     pub fn setDynamicRoomRaysRayCacheSize(self: *Context, ray_cache_size: u32) OvrAudioError!void {
-        const rc = raw.ovrAudio_SetDynamicRoomRaysRayCacheSize(self, @intCast(i32, ray_cache_size));
+        const rc = raw.ovrAudio_SetDynamicRoomRaysRayCacheSize(self, @intCast(ray_cache_size));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -1628,7 +1628,7 @@ pub const Context = opaque{
     ///
     pub fn getRaycastHits(self: *Context, points: []ovr.Vector3f, normals: []ovr.Vector3f) OvrAudioError!void {
         assert(points.len == normals.len);
-        const rc = raw.ovrAudio_GetRaycastHits(self, points.ptr, normals.ptr, @intCast(i32, points.len));
+        const rc = raw.ovrAudio_GetRaycastHits(self, points.ptr, normals.ptr, @intCast(points.len));
         if (rc == Success) return;
         return decodeError(rc);
     }
@@ -2102,7 +2102,7 @@ pub const geometry = struct {
     };
 
     /// \brief A struct that is used to provide the vertex data for a mesh. */
-    pub const MeshVertices = packed struct {
+    pub const MeshVertices = extern struct {
         /// \brief A pointer to a buffer of vertex data with the format described in this structure. This cannot be null. */
         vertices: *const anyopaque align(1),
         /// \brief The offset in bytes of the 0th vertex within the buffer. */
@@ -2116,7 +2116,7 @@ pub const geometry = struct {
     };
 
     /// \brief A struct that is used to provide the index data for a mesh. */
-    pub const MeshIndices = packed struct {
+    pub const MeshIndices = extern struct {
         /// \brief A pointer to a buffer of index data with the format described in this structure. This cannot be null. */
         indices: *const anyopaque align(1),
         /// \brief The offset in bytes of the 0th index within the buffer. */
@@ -2128,7 +2128,7 @@ pub const geometry = struct {
     };
 
     /// \brief A struct that defines a grouping of mesh faces and the material that should be applied to the faces. */
-    pub const MeshGroup = packed struct {
+    pub const MeshGroup = extern struct {
         /// \brief The offset in the index buffer of the first index in the group. */
         index_offset: usize align(1),
         /// \brief The number of faces that this group uses from the index buffer.
@@ -2142,7 +2142,7 @@ pub const geometry = struct {
     };
 
     /// \brief A struct that completely defines an audio mesh. */
-    pub const Mesh = packed struct {
+    pub const Mesh = extern struct {
         /// \brief The vertices that the mesh uses. */
         vertices: MeshVertices,
         /// \brief The indices that the mesh uses. */
@@ -2160,7 +2160,7 @@ pub const geometry = struct {
     };
 
     /// \brief A structure that contains function pointers to reading/writing data to an arbitrary source/sink. */
-    const Serializer = packed struct {
+    const Serializer = extern struct {
         /// \brief A function pointer that reads bytes from an arbitrary source. This pointer may be null if only writing is required. */
         read: ?ReadCallback align(1) = null,
         /// \brief A function pointer that writes bytes to an arbitrary destination. This pointer may be null if only reading is required. */

@@ -262,19 +262,19 @@ pub const Stream = opaque {
         return rc.toError();
     }
     pub fn read(stream: *Stream, buffer: *anyopaque, num_frames: u32, timeout_nanoseconds: i64) Error!u32 {
-        const rc = raw.AAudioStream_read(stream, buffer, @intCast(i32, num_frames), timeout_nanoseconds);
-        if (rc >= 0) return @intCast(u32, rc);
-        return @intToEnum(Result, rc).toError();
+        const rc = raw.AAudioStream_read(stream, buffer, @intCast(num_frames), timeout_nanoseconds);
+        if (rc >= 0) return @intCast(rc);
+        return @as(Result, @enumFromInt(rc)).toError();
     }
     pub fn write(stream: *Stream, buffer: *const anyopaque, num_frames: u32, timeout_nanoseconds: i64) Error!u32 {
-        const rc = raw.AAudioStream_write(stream, buffer, @intCast(i32, num_frames), timeout_nanoseconds);
-        if (rc >= 0) return @intCast(u32, rc);
-        return @intToEnum(Result, rc).toError();
+        const rc = raw.AAudioStream_write(stream, buffer, @intCast(num_frames), timeout_nanoseconds);
+        if (rc >= 0) return @intCast(rc);
+        return @as(Result, @enumFromInt(rc)).toError();
     }
     pub fn setBufferSizeInFrames(stream: *Stream, num_frames: u32) Error!u32 {
         const rc = raw.AAudioStream_setBufferSizeInFrames(stream, num_frames);
-        if (rc >= 0) return @intCast(u32, rc);
-        return @intToEnum(Result, rc).toError();
+        if (rc >= 0) return @intCast(rc);
+        return @as(Result, @enumFromInt(rc)).toError();
     }
 
     pub const Timestamp = struct {

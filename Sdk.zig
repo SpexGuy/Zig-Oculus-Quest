@@ -7,17 +7,13 @@ const builtin = @import("builtin");
 
 const auto_detect = @import("build/auto-detect.zig");
 
-fn sdkRoot() []const u8 {
-    return std.fs.path.dirname(@src().file) orelse ".";
-}
-
 /// This file encodes a instance of an Android SDK interface.
 const Sdk = @This();
 
 /// The builder instance associated with this object.
 b: *Builder,
 
-/// A set of tools that run on the build host that are required to complete the 
+/// A set of tools that run on the build host that are required to complete the
 /// project build. Must be created with the `hostTools()` function that passes in
 /// the correct relpath to the package.
 host_tools: HostTools,
@@ -30,6 +26,8 @@ system_tools: SystemTools = .{},
 folders: UserConfig,
 
 versions: ToolchainVersions,
+
+target: ?std.Build.ResolvedTarget = null,
 
 /// Initializes the android SDK.
 /// It requires some input on which versions of the tool chains should be used
@@ -44,7 +42,7 @@ pub fn init(b: *Builder, user_config: ?UserConfig, versions: ToolchainVersions) 
                 \\Error: {}
                 \\
             , .{err});
-            std.os.exit(1);
+            std.process.exit(1);
         };
         defer quest_sdk.close();
 
@@ -57,7 +55,7 @@ pub fn init(b: *Builder, user_config: ?UserConfig, versions: ToolchainVersions) 
                 \\Error: {}
                 \\
             , .{err});
-            std.os.exit(1);
+            std.process.exit(1);
         };
         defer vrapi.close();
 
@@ -69,7 +67,7 @@ pub fn init(b: *Builder, user_config: ?UserConfig, versions: ToolchainVersions) 
                 \\Error: {}
                 \\
             , .{err});
-            std.os.exit(1);
+            std.process.exit(1);
         };
         defer audio_sdk.close();
 
@@ -82,7 +80,7 @@ pub fn init(b: *Builder, user_config: ?UserConfig, versions: ToolchainVersions) 
                 \\Error: {}
                 \\
             , .{err});
-            std.os.exit(1);
+            std.process.exit(1);
         };
         defer audio_sdk_lib.close();
     }
@@ -109,12 +107,20 @@ pub fn init(b: *Builder, user_config: ?UserConfig, versions: ToolchainVersions) 
 
     // Compiles all required additional tools for toolchain.
     const host_tools = blk: {
-        const zip_add = b.addExecutable("zip_add", sdkRoot() ++ "/tools/zip_add.zig");
-        zip_add.addCSourceFile(sdkRoot() ++ "/vendor/kuba-zip/zip.c", &[_][]const u8{
-            "-std=c99",
-            "-fno-sanitize=undefined",
+        const zip_add = b.addExecutable(.{
+            .name = "zip_add",
+            .root_source_file = b.path("tools/zip_add.zig"),
+            .target = b.graph.host,
+            .optimize = .ReleaseSafe,
         });
-        zip_add.addIncludeDir(sdkRoot() ++ "/vendor/kuba-zip");
+        zip_add.addCSourceFile(.{
+            .file = b.path("vendor/kuba-zip/zip.c"),
+            .flags = &[_][]const u8{
+                "-std=c99",
+                "-fno-sanitize=undefined",
+            },
+        });
+        zip_add.root_module.addIncludePath(b.path("vendor/kuba-zip"));
         zip_add.linkLibC();
 
         break :blk HostTools{
@@ -179,7 +185,7 @@ pub const Resource = struct {
     /// This is the relative path to the resource root
     path: []const u8,
     /// This is the content of the file.
-    content: std.build.FileSource,
+    content: std.Build.LazyPath,
 };
 
 /// Configuration of an application.
@@ -195,7 +201,7 @@ pub const AppConfig = struct {
     package_name: []const u8,
 
     /// The android version which is embedded in the manifset.
-    /// This is usually the same version as of the SDK that was used, but might also be 
+    /// This is usually the same version as of the SDK that was used, but might also be
     /// overridden for a specific app.
     target_sdk_version: ?u16 = null,
 
@@ -235,7 +241,7 @@ pub const KeyStore = struct {
 };
 
 pub const HostTools = struct {
-    zip_add: *std.build.LibExeObjStep,
+    zip_add: *std.Build.Step.Compile,
 };
 
 /// Configuration of the binary paths to all tools that are not included in the android SDK.
@@ -263,24 +269,28 @@ pub const AppTargetConfig = struct {
 
 pub const CreateAppStep = struct {
     sdk: *Sdk,
-    first_step: *std.build.Step,
-    final_step: *std.build.Step,
+    first_step: *std.Build.Step,
+    final_step: *std.Build.Step,
 
-    libraries: []const *std.build.LibExeObjStep,
+    libraries: []const *std.Build.Step.Compile,
     build_options: *BuildOptionStep,
 
-    apk_file: std.build.FileSource,
+    apk_file: std.Build.LazyPath,
 
     package_name: []const u8,
 
-    pub fn getAndroidPackage(self: @This(), name: []const u8) std.build.Pkg {
-        return self.sdk.b.dupePkg(std.build.Pkg{
-            .name = name,
-            .path = .{ .path = sdkRoot() ++ "/src/android-support.zig" },
-            .dependencies = &[_]std.build.Pkg{
-                self.build_options.getPackage("build_options"),
+    pub fn linkAndroidModule(self: @This(), name: []const u8, app_module: *std.Build.Module, optimize: std.builtin.OptimizeMode) void {
+        const b: *std.Build = self.sdk.b;
+        const module = b.addModule(
+            name,
+            .{
+                .root_source_file = b.path("src/android-support.zig"),
+                .optimize = optimize,
+                .target = app_module.resolved_target,
             },
-        });
+        );
+        module.addImport("build-options", self.build_options.createModule());
+        app_module.addImport(name, module);
     }
 
     pub fn install(self: @This()) *Step {
@@ -299,7 +309,7 @@ pub fn createApp(
     apk_file: []const u8,
     src_file: []const u8,
     app_config: AppConfig,
-    mode: std.builtin.Mode,
+    mode: std.builtin.OptimizeMode,
     targets: AppTargetConfig,
     key_store: KeyStore,
 ) CreateAppStep {
@@ -331,7 +341,7 @@ pub fn createApp(
             \\
         ) catch unreachable;
 
-        break :blk buf.toOwnedSlice();
+        break :blk buf.toOwnedSlice() catch @panic("oom");
     });
 
     const manifest_step = sdk.b.addWriteFile("AndroidManifest.xml", blk: {
@@ -347,7 +357,7 @@ pub fn createApp(
             \\    <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" />
             \\
         , .{app_config.package_name}) catch unreachable;
-        
+
         if (app_config.enable_hand_tracking) {
             writer.writeAll(
                 \\    <uses-feature android:name="oculus.software.handtracking" android:required="true" />
@@ -355,7 +365,7 @@ pub fn createApp(
                 \\
             ) catch unreachable;
         }
-        
+
         for (app_config.permissions) |perm| {
             writer.print(
                 \\    <uses-permission android:name="{s}"/>
@@ -401,7 +411,7 @@ pub fn createApp(
             ) catch unreachable;
         }
 
-        break :blk buf.toOwnedSlice();
+        break :blk buf.toOwnedSlice() catch @panic("oom");
     });
 
     const resource_dir_step = CreateResourceDirectory.create(sdk.b);
@@ -410,7 +420,7 @@ pub fn createApp(
     }
     resource_dir_step.add(Resource{
         .path = "values/strings.xml",
-        .content = write_xml_step.getFileSource("strings.xml").?,
+        .content = write_xml_step.getDirectory().path(sdk.b, "strings.xml"),
     });
 
     const sdk_version = sdk.versions.android_sdk_version;
@@ -434,10 +444,10 @@ pub fn createApp(
     });
 
     make_unsigned_apk.addArg("-M"); // specify full path to AndroidManifest.xml to include in zip
-    make_unsigned_apk.addFileSourceArg(manifest_step.getFileSource("AndroidManifest.xml").?);
+    make_unsigned_apk.addFileArg(manifest_step.getDirectory().path(sdk.b, "AndroidManifest.xml"));
 
     make_unsigned_apk.addArg("-S"); // directory in which to find resources.  Multiple directories will be scanned and the first match found (left to right) will take precedence
-    make_unsigned_apk.addFileSourceArg(resource_dir_step.getOutputDirectory());
+    make_unsigned_apk.addFileArg(resource_dir_step.getOutputDirectory());
 
     make_unsigned_apk.addArgs(&[_][]const u8{
         "-v",
@@ -449,7 +459,7 @@ pub fn createApp(
         make_unsigned_apk.addArg(sdk.b.pathFromRoot(dir));
     }
 
-    var libs = std.ArrayList(*std.build.LibExeObjStep).init(sdk.b.allocator);
+    var libs = std.ArrayList(*std.Build.Step.Compile).init(sdk.b.allocator);
     defer libs.deinit();
 
     const build_options = BuildOptionStep.create(sdk.b);
@@ -479,13 +489,13 @@ pub fn createApp(
             };
 
             {
-                const copy_to_zip = CopyToZipStep.create(sdk, apk_file, so_dir, library.app_step.getOutputSource());
+                const copy_to_zip = CopyToZipStep.create(sdk, apk_file, so_dir, library.app_step.getEmittedBin());
                 copy_to_zip.step.dependOn(&make_unsigned_apk.step); // enforces creation of APK before the execution
                 sign_step.dependOn(&copy_to_zip.step);
             }
 
             for (library.libraries) |lib| {
-                const copy_to_zip = CopyToZipStep.create(sdk, apk_file, so_dir, .{ .path = lib });
+                const copy_to_zip = CopyToZipStep.create(sdk, apk_file, so_dir, sdk.b.path(lib));
                 copy_to_zip.step.dependOn(&make_unsigned_apk.step); // enforces creation of APK before the execution
                 sign_step.dependOn(&copy_to_zip.step);
             }
@@ -499,26 +509,31 @@ pub fn createApp(
         .sdk = sdk,
         .first_step = &make_unsigned_apk.step,
         .final_step = sign_step,
-        .libraries = libs.toOwnedSlice(),
+        .libraries = libs.toOwnedSlice() catch @panic("oom"),
         .build_options = build_options,
         .package_name = sdk.b.dupe(app_config.package_name),
-        .apk_file = (std.build.FileSource{ .path = apk_file }).dupe(sdk.b),
+        .apk_file = sdk.b.path(sdk.b.dupe(apk_file)),
     };
 }
 
 const CreateResourceDirectory = struct {
     const Self = @This();
-    builder: *std.build.Builder,
-    step: std.build.Step,
+    builder: *std.Build,
+    step: std.Build.Step,
 
     resources: std.ArrayList(Resource),
-    directory: std.build.GeneratedFile,
+    directory: std.Build.GeneratedFile,
 
-    pub fn create(b: *std.build.Builder) *Self {
+    pub fn create(b: *std.Build) *Self {
         const self = b.allocator.create(Self) catch @panic("out of memory");
         self.* = Self{
             .builder = b,
-            .step = Step.init(.custom, "populate resource directory", b.allocator, CreateResourceDirectory.make),
+            .step = Step.init(.{
+                .id = .custom,
+                .name = "populate resource directory",
+                .owner = b,
+                .makeFn = &CreateResourceDirectory.make,
+            }),
             .directory = .{ .step = &self.step },
             .resources = std.ArrayList(Resource).init(b.allocator),
         };
@@ -533,12 +548,12 @@ const CreateResourceDirectory = struct {
         resource.content.addStepDependencies(&self.step);
     }
 
-    pub fn getOutputDirectory(self: *Self) std.build.FileSource {
-        return .{ .generated = &self.directory };
+    pub fn getOutputDirectory(self: *Self) std.Build.LazyPath {
+        return .{ .generated = .{ .file = &self.directory } };
     }
 
-    fn make(step: *Step) !void {
-        const self = @fieldParentPtr(Self, "step", step);
+    fn make(step: *Step, _: std.Progress.Node) !void {
+        const self: *Self = @fieldParentPtr("step", step);
 
         // if (std.fs.path.dirname(strings_xml)) |dir| {
         //     std.fs.cwd().makePath(dir) catch unreachable;
@@ -574,60 +589,80 @@ const CopyToZipStep = struct {
     step: Step,
     sdk: *Sdk,
     target_dir: []const u8,
-    input_file: std.build.FileSource,
+    input_file: std.Build.LazyPath,
     apk_file: []const u8,
 
-    fn create(sdk: *Sdk, apk_file: []const u8, target_dir: []const u8, input_file: std.build.FileSource) *CopyToZipStep {
+    fn create(sdk: *Sdk, apk_file: []const u8, target_dir: []const u8, input_file: std.Build.LazyPath) *CopyToZipStep {
         std.debug.assert(target_dir[target_dir.len - 1] == '/');
         const self = sdk.b.allocator.create(CopyToZipStep) catch unreachable;
         self.* = CopyToZipStep{
-            .step = Step.init(.custom, "copy to zip", sdk.b.allocator, make),
+            .step = Step.init(.{
+                .id = .custom,
+                .name = "copy to zip",
+                .owner = sdk.b,
+                .makeFn = &make,
+            }),
             .target_dir = target_dir,
             .input_file = input_file,
             .sdk = sdk,
             .apk_file = sdk.b.pathFromRoot(apk_file),
         };
+        // getEmittedBin has a side effect of causing the bin to be emitted.
+        // If we don't call this, zip_add adds -fno-emit-bin
+        // Nasty.
+        _ = sdk.host_tools.zip_add.getEmittedBin();
         self.step.dependOn(&sdk.host_tools.zip_add.step);
         input_file.addStepDependencies(&self.step);
         return self;
     }
 
-    // id: Id, name: []const u8, allocator: *Allocator, makeFn: fn (*Step) anyerror!void
-
-    fn make(step: *Step) !void {
-        const self = @fieldParentPtr(CopyToZipStep, "step", step);
+    fn make(step: *Step, _: std.Progress.Node) !void {
+        const self: *@This() = @fieldParentPtr("step", step);
 
         const output_path = self.input_file.getPath(self.sdk.b);
 
-        var zip_name = std.mem.concat(self.sdk.b.allocator, u8, &[_][]const u8{
+        const zip_name = std.mem.concat(self.sdk.b.allocator, u8, &[_][]const u8{
             self.target_dir,
             std.fs.path.basename(output_path),
         }) catch unreachable;
 
         const args = [_][]const u8{
-            self.sdk.host_tools.zip_add.getOutputSource().getPath(self.sdk.b),
+            self.sdk.host_tools.zip_add.getEmittedBin().getPath(self.sdk.b),
             self.apk_file,
             output_path,
             zip_name,
         };
 
-        _ = try self.sdk.b.execFromStep(&args, &self.step);
+        const result = try std.process.Child.run(.{
+            .allocator = self.sdk.b.allocator,
+            .argv = &args,
+        });
+
+        if (result.term != .Exited or result.term.Exited != 0) {
+            step.addError(
+                "CopyToZipStep failed with return code {any}\n    apk:  {s}\n    file: {s}\n    zip:  {s}\n{s}",
+                .{ result.term, self.apk_file, output_path, zip_name, result.stderr },
+            ) catch @panic("oom");
+        }
+
+        self.sdk.b.allocator.free(result.stdout);
+        self.sdk.b.allocator.free(result.stderr);
     }
 };
 
 /// Compiles a single .so file for the given platform.
 /// Note that this function assumes your build script only uses a single `android_config`!
 const AppLibrary = struct {
-    app_step: *std.build.LibExeObjStep,
+    app_step: *std.Build.Step.Compile,
     libraries: []const []const u8,
 };
 pub fn compileAppLibrary(
     sdk: Sdk,
     src_file: []const u8,
     app_config: AppConfig,
-    mode: std.builtin.Mode,
+    mode: std.builtin.OptimizeMode,
     target: Target,
-    // build_options: std.build.Pkg,
+    // build_options: std.Build.Pkg,
 ) AppLibrary {
     switch (target) {
         .arm => @panic("compiling android apps to arm not supported right now. see: https://github.com/ziglang/zig/issues/8885"),
@@ -635,16 +670,7 @@ pub fn compileAppLibrary(
         else => {},
     }
 
-    const ndk_root = sdk.b.pathFromRoot(sdk.folders.android_ndk_root);
-
-    const exe = sdk.b.addSharedLibrary(app_config.app_name, src_file, .unversioned);
-    exe.force_pic = true;
-    exe.link_function_sections = true;
-    exe.bundle_compiler_rt = true;
-    exe.strip = (mode == .ReleaseSmall);
-
-    exe.defineCMacro("ANDROID", null);
-    exe.setBuildMode(mode);
+    const ndk_root = std.Build.LazyPath{ .cwd_relative = sdk.folders.android_ndk_root };
 
     const TargetConfig = struct {
         lib_dir: []const u8,
@@ -663,7 +689,7 @@ pub fn compileAppLibrary(
             .cpp_dir = "arm64-v8a",
             .out_dir = "arm64-v8a",
             .vrapi_dir = "quest_sdk/VrApi/Libs/Android/arm64-v8a",
-            .audio_lib = "quest_sdk/AudioSDK/Lib/Android/arm64-v8a/libovraudiostatic64.a",
+            .audio_lib = "quest_sdk/AudioSDK/Lib/Android/arm64-v8a/libovraudio64.so",
             .target = zig_targets.aarch64,
         },
         .arm => TargetConfig{
@@ -672,7 +698,7 @@ pub fn compileAppLibrary(
             .cpp_dir = "armeabi-v7a",
             .out_dir = "armeabi",
             .vrapi_dir = "quest_sdk/VrApi/Libs/Android/armeabi-v7a",
-            .audio_lib = "quest_sdk/AudioSDK/Lib/Android/armeabi-v7a/libovraudiostatic64.a",
+            .audio_lib = "quest_sdk/AudioSDK/Lib/Android/armeabi-v7a/libovraudio64.so",
             .target = zig_targets.arm,
         },
         .x86 => TargetConfig{
@@ -695,50 +721,60 @@ pub fn compileAppLibrary(
         },
     };
 
-    const lib_dir_root = sdk.b.fmt("{s}/platforms/android-{d}", .{
-        ndk_root,
-        sdk.versions.android_sdk_version,
+    const lib_dir_root = ndk_root.path(sdk.b, sdk.b.fmt("platforms/android-{d}", .{sdk.versions.android_sdk_version}));
+    const lib_dir = lib_dir_root.path(sdk.b, config.lib_dir);
+
+    const exe = sdk.b.addSharedLibrary(.{
+        .name = app_config.app_name,
+        .root_source_file = sdk.b.path(src_file),
+        .optimize = mode,
+        .target = sdk.b.resolveTargetQuery(config.target),
+        .pic = true,
+        .strip = (mode == .ReleaseSmall),
     });
-    const lib_dir = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ lib_dir_root, config.lib_dir }) catch unreachable;
+    //app_config.app_name, src_file, .unversioned
+    exe.link_function_sections = true;
+    exe.bundle_compiler_rt = true;
 
-    exe.setTarget(config.target);
-    exe.addLibPath(lib_dir);
+    exe.defineCMacro("ANDROID", null);
 
-    const include_dir = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ ndk_root, "sysroot/usr/include" }) catch unreachable;
-    exe.addIncludeDir(include_dir);
+    exe.root_module.addLibraryPath(lib_dir);
+
+    const include_dir = ndk_root.path(sdk.b, "sysroot/usr/include");
+    exe.root_module.addIncludePath(include_dir);
 
     for (app_libs) |lib| {
-        exe.linkSystemLibraryName(lib);
+        exe.root_module.linkSystemLibrary(lib, .{});
     }
 
     // Link with the platform libc++
-    const libcpp_dir = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ ndk_root, "sources/cxx-stl/llvm-libc++/libs", config.cpp_dir }) catch unreachable;
-    const libcpp_shared = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ libcpp_dir, "libc++_static.a" }) catch unreachable;
-    const libcpp_abi = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ libcpp_dir, "libc++abi.a" }) catch unreachable;
-    exe.addObjectFile(libcpp_shared);
-    exe.addObjectFile(libcpp_abi);
-    exe.linkSystemLibraryName("unwind");
+    const libcpp_dir = ndk_root.path(sdk.b, "sources/cxx-stl/llvm-libc++/libs").path(sdk.b, config.cpp_dir);
+    const libcpp_shared = libcpp_dir.path(sdk.b, "libc++_static.a");
+    const libcpp_abi = libcpp_dir.path(sdk.b, "libc++abi.a");
+    exe.root_module.addObjectFile(libcpp_shared);
+    exe.root_module.addObjectFile(libcpp_abi);
+    exe.root_module.linkSystemLibrary("unwind", .{});
 
-    const sys_include_dir = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{ include_dir, config.target_dir }) catch unreachable;
-    exe.addIncludeDir(sys_include_dir);
+    const sys_include_dir = include_dir.path(sdk.b, config.target_dir);
+    exe.root_module.addIncludePath(sys_include_dir);
 
     // write libc file:
     const libc_path = std.fs.path.resolve(sdk.b.allocator, &[_][]const u8{
-        sdk.b.cache_root,
+        sdk.b.cache_root.path.?,
         "android-libc",
         sdk.b.fmt("android-{d}-{s}.conf", .{ sdk.versions.android_sdk_version, config.out_dir }),
     }) catch unreachable;
     const libc_file_step = CreateLibCFileStep.create(sdk.b, libc_path, include_dir, sys_include_dir, lib_dir);
-    exe.libc_file = std.build.FileSource{ .generated = &libc_file_step.path };
+    exe.libc_file = std.Build.LazyPath{ .generated = .{ .file = &libc_file_step.path } };
     exe.step.dependOn(&libc_file_step.step);
     exe.linkLibC();
 
     const vrapi_version = if (mode == .Debug) "Debug" else "Release";
     const vrapi_lib_path = std.fs.path.join(sdk.b.allocator, &[_][]const u8{ config.vrapi_dir, vrapi_version }) catch unreachable;
-    exe.addLibPath(vrapi_lib_path);
-    exe.linkSystemLibraryName("vrapi");
+    exe.root_module.addLibraryPath(sdk.b.path(vrapi_lib_path));
+    exe.root_module.linkSystemLibrary("vrapi", .{});
 
-    exe.addObjectFile(config.audio_lib);
+    //exe.root_module.addObjectFile(sdk.b.path(config.audio_lib));
 
     const libraries = sdk.b.allocator.alloc([]const u8, 1) catch unreachable;
     const vrapi_lib = std.fs.path.join(sdk.b.allocator, &[_][]const u8{ vrapi_lib_path, "libvrapi.so" }) catch unreachable;
@@ -814,9 +850,9 @@ pub fn alignApk(sdk: Sdk, input_apk_file: []const u8, output_apk_file: []const u
     return &step.step;
 }
 
-pub fn installApp(sdk: Sdk, apk_file: std.build.FileSource) *Step {
+pub fn installApp(sdk: Sdk, apk_file: std.Build.LazyPath) *Step {
     const step = sdk.b.addSystemCommand(&[_][]const u8{ sdk.system_tools.adb, "install" });
-    step.addFileSourceArg(apk_file);
+    step.addFileArg(apk_file);
     return &step.step;
 }
 
@@ -867,8 +903,8 @@ pub fn initKeystore(sdk: Sdk, key_store: KeyStore, key_config: KeyConfig) *Step 
     return &step.step;
 }
 
-const Builder = std.build.Builder;
-const Step = std.build.Step;
+const Builder = std.Build;
+const Step = std.Build.Step;
 
 const android_os = .linux;
 const android_abi = .android;
@@ -913,27 +949,33 @@ const BuildOptionStep = struct {
     const Self = @This();
 
     step: Step,
-    builder: *std.build.Builder,
+    builder: *std.Build,
     file_content: std.ArrayList(u8),
-    package_file: std.build.GeneratedFile,
+    package_file: std.Build.GeneratedFile,
 
     pub fn create(b: *Builder) *Self {
         const options = b.allocator.create(Self) catch @panic("out of memory");
 
         options.* = Self{
             .builder = b,
-            .step = Step.init(.custom, "render build options", b.allocator, make),
+            .step = Step.init(.{
+                .id = .custom,
+                .name = "render build options",
+                .owner = b,
+                .makeFn = &make,
+            }),
             .file_content = std.ArrayList(u8).init(b.allocator),
-            .package_file = std.build.GeneratedFile{ .step = &options.step },
+            .package_file = std.Build.GeneratedFile{ .step = &options.step },
         };
 
         return options;
     }
 
-    pub fn getPackage(self: *Self, name: []const u8) std.build.Pkg {
-        return self.builder.dupePkg(std.build.Pkg{
-            .name = name,
-            .path = .{ .generated = &self.package_file },
+    pub fn createModule(self: *Self) *std.Build.Module {
+        return self.builder.createModule(.{
+            .root_source_file = .{ .generated = .{ .file = &self.package_file } },
+            .target = null,
+            .optimize = null,
         });
     }
 
@@ -974,22 +1016,22 @@ const BuildOptionStep = struct {
                 }
                 return;
             },
-            std.builtin.Version => {
-                out.print(
-                    \\pub const {}: @import("std").builtin.Version = .{{
-                    \\    .major = {d},
-                    \\    .minor = {d},
-                    \\    .patch = {d},
-                    \\}};
-                    \\
-                , .{
-                    std.zig.fmtId(name),
+            // std.builtin.Version => {
+            //     out.print(
+            //         \\pub const {}: @import("std").builtin.Version = .{{
+            //         \\    .major = {d},
+            //         \\    .minor = {d},
+            //         \\    .patch = {d},
+            //         \\}};
+            //         \\
+            //     , .{
+            //         std.zig.fmtId(name),
 
-                    value.major,
-                    value.minor,
-                    value.patch,
-                }) catch unreachable;
-            },
+            //         value.major,
+            //         value.minor,
+            //         value.patch,
+            //     }) catch unreachable;
+            // },
             std.SemanticVersion => {
                 out.print(
                     \\pub const {}: @import("std").SemanticVersion = .{{
@@ -1028,8 +1070,8 @@ const BuildOptionStep = struct {
         out.print("pub const {}: {s} = {};\n", .{ std.zig.fmtId(name), @typeName(T), value }) catch unreachable;
     }
 
-    fn make(step: *Step) !void {
-        const self = @fieldParentPtr(Self, "step", step);
+    fn make(step: *Step, _: std.Progress.Node) !void {
+        const self: *Self = @fieldParentPtr("step", step);
 
         var cacher = createCacheBuilder(self.builder);
         cacher.addBytes(self.file_content.items);
@@ -1041,22 +1083,25 @@ const BuildOptionStep = struct {
             "build_options.zig",
         });
 
-        try std.fs.cwd().writeFile(self.package_file.path.?, self.file_content.items);
+        try std.fs.cwd().writeFile(.{
+            .sub_path = self.package_file.path.?,
+            .data = self.file_content.items,
+        });
     }
 };
 
-fn createCacheBuilder(b: *std.build.Builder) CacheBuilder {
+fn createCacheBuilder(b: *std.Build) CacheBuilder {
     return CacheBuilder.init(b, "android-sdk");
 }
 
 const CacheBuilder = struct {
     const Self = @This();
 
-    builder: *std.build.Builder,
+    builder: *std.Build,
     hasher: std.crypto.hash.Sha1,
     subdir: ?[]const u8,
 
-    pub fn init(builder: *std.build.Builder, subdir: ?[]const u8) Self {
+    pub fn init(builder: *std.Build, subdir: ?[]const u8) Self {
         return Self{
             .builder = builder,
             .hasher = std.crypto.hash.Sha1.init(.{}),
@@ -1071,7 +1116,7 @@ const CacheBuilder = struct {
         self.hasher.update(bytes);
     }
 
-    pub fn addFile(self: *Self, file: std.build.FileSource) !void {
+    pub fn addFile(self: *Self, file: std.Build.LazyPath) !void {
         const path = file.getPath(self.builder);
 
         const data = try std.fs.cwd().readFileAlloc(self.builder.allocator, path, 1 << 32); // 4 GB
@@ -1089,7 +1134,7 @@ const CacheBuilder = struct {
                 self.builder.allocator,
                 "{s}/{s}/o/{}",
                 .{
-                    self.builder.cache_root,
+                    self.builder.cache_root.path.?,
                     subdir,
                     std.fmt.fmtSliceHexLower(&hash),
                 },
@@ -1099,7 +1144,7 @@ const CacheBuilder = struct {
                 self.builder.allocator,
                 "{s}/o/{}",
                 .{
-                    self.builder.cache_root,
+                    self.builder.cache_root.path.?,
                     std.fmt.fmtSliceHexLower(&hash),
                 },
             );
@@ -1128,22 +1173,27 @@ const CacheBuilder = struct {
 
 // Can't use a WriteFileStep for this because we need to generate directories.
 const CreateLibCFileStep = struct {
-    step: std.build.Step,
-    path: std.build.GeneratedFile,
-    include_dir: []const u8,
-    sys_include_dir: []const u8,
-    crt_dir: []const u8,
+    step: std.Build.Step,
+    path: std.Build.GeneratedFile,
+    include_dir: std.Build.LazyPath,
+    sys_include_dir: std.Build.LazyPath,
+    crt_dir: std.Build.LazyPath,
 
     pub fn create(
-        b: *std.build.Builder,
+        b: *std.Build,
         path: []const u8,
-        include_dir: []const u8,
-        sys_include_dir: []const u8,
-        crt_dir: []const u8,
+        include_dir: std.Build.LazyPath,
+        sys_include_dir: std.Build.LazyPath,
+        crt_dir: std.Build.LazyPath,
     ) *CreateLibCFileStep {
         const self = b.allocator.create(CreateLibCFileStep) catch unreachable;
         self.* = .{
-            .step = std.build.Step.init(.custom, b.fmt("Create libc file {s}", .{path}), b.allocator, make),
+            .step = std.Build.Step.init(.{
+                .id = .custom,
+                .name = b.fmt("Create libc file {s}", .{path}),
+                .owner = b,
+                .makeFn = &make,
+            }),
             .path = .{ .path = path, .step = &self.step },
             .include_dir = include_dir,
             .sys_include_dir = sys_include_dir,
@@ -1152,8 +1202,8 @@ const CreateLibCFileStep = struct {
         return self;
     }
 
-    fn make(step: *Step) anyerror!void {
-        const self = @fieldParentPtr(@This(), "step", step);
+    fn make(step: *Step, _: std.Progress.Node) anyerror!void {
+        const self: *@This() = @fieldParentPtr("step", step);
         const path = self.path.path.?;
 
         if (std.fs.path.dirname(path)) |dir| {
@@ -1165,9 +1215,9 @@ const CreateLibCFileStep = struct {
 
         var writer = f.writer();
 
-        try writer.print("include_dir={s}\n", .{self.include_dir});
-        try writer.print("sys_include_dir={s}\n", .{self.sys_include_dir});
-        try writer.print("crt_dir={s}\n", .{self.crt_dir});
+        try writer.print("include_dir={s}\n", .{self.include_dir.getPath(self.step.owner)});
+        try writer.print("sys_include_dir={s}\n", .{self.sys_include_dir.getPath(self.step.owner)});
+        try writer.print("crt_dir={s}\n", .{self.crt_dir.getPath(self.step.owner)});
         try writer.writeAll("msvc_lib_dir=\n");
         try writer.writeAll("kernel32_lib_dir=\n");
         try writer.writeAll("gcc_dir=\n");

@@ -133,8 +133,8 @@ pub const Program = struct {
                 const location = GL(c.glGetUniformBlockIndex(program, uniform.name.ptr), @src());
                 const binding = num_buffer_bindings;
                 num_buffer_bindings += 1;
-                GL(c.glUniformBlockBinding(program, location, @intCast(c_uint, binding)), @src());
-                self.uniform_locations[uniform.index] = @intCast(c_int, location);
+                GL(c.glUniformBlockBinding(program, location, @intCast(binding)), @src());
+                self.uniform_locations[uniform.index] = @intCast(location);
                 self.uniform_bindings[uniform.index] = binding;
             } else {
                 const location = GL(c.glGetUniformLocation(program, uniform.name.ptr), @src());
@@ -146,12 +146,12 @@ pub const Program = struct {
         GL(c.glUseProgram(program), @src());
 
         // fetch texture locations
-        for (self.textures) |*tex, i| {
+        for (self.textures, 0..) |*tex, i| {
             var buf: [32]u8 = undefined;
             const tex_name = std.fmt.bufPrintZ(&buf, "Texture{}", .{i}) catch unreachable;
             tex.* = GL(c.glGetUniformLocation(program, tex_name.ptr), @src());
             if (tex.* != -1) {
-                GL(c.glUniform1i(tex.*, @intCast(c_int, i)), @src());
+                GL(c.glUniform1i(tex.*, @intCast(i)), @src());
             }
         }
 
@@ -319,14 +319,14 @@ pub const Geometry = struct {
             .kind = c.GL_BYTE,
             .normalized = 1,
             .stride = @sizeOf([4]i8),
-            .pointer = @intToPtr(?*const anyopaque, @offsetOf(CubeVertices, "positions")),
+            .pointer = @ptrFromInt(@offsetOf(CubeVertices, "positions")),
         }, .{
             .index = va_color,
             .size = 4,
             .kind = c.GL_UNSIGNED_BYTE,
             .normalized = 1,
             .stride = @sizeOf([4]u8),
-            .pointer = @intToPtr(?*const anyopaque, @offsetOf(CubeVertices, "colors")),
+            .pointer = @ptrFromInt(@offsetOf(CubeVertices, "colors")),
         } };
         self.vertex_attribs = &cube_vertex_attrs;
 
@@ -414,10 +414,10 @@ pub const Framebuffer = struct {
 
         const length = swapchain.getLength();
 
-        const depth_buffers = try allocator.alloc(c.GLuint, @intCast(usize, length));
+        const depth_buffers = try allocator.alloc(c.GLuint, @intCast(length));
         errdefer allocator.free(depth_buffers);
 
-        const frame_buffers = try allocator.alloc(c.GLuint, @intCast(usize, length));
+        const frame_buffers = try allocator.alloc(c.GLuint, @intCast(length));
         errdefer allocator.free(frame_buffers);
 
         if (use_multiview) {
@@ -435,13 +435,13 @@ pub const Framebuffer = struct {
         errdefer GL(c.glDeleteFramebuffers(length, frame_buffers.ptr), @src());
 
         var i: u32 = 0;
-        while (i < @intCast(u32, length)) : (i += 1) {
-            const color_tex = swapchain.getHandle(@intCast(c_int, i));
+        while (i < @as(u32, @intCast(length))) : (i += 1) {
+            const color_tex = swapchain.getHandle(@intCast(i));
 
             // set up render target params
             {
                 const target = if (use_multiview) c.GL_TEXTURE_2D_ARRAY else c.GL_TEXTURE_2D;
-                const utarget = @intCast(c.GLuint, target);
+                const utarget: c.GLuint = @intCast(target);
                 GL(c.glBindTexture(utarget, color_tex), @src());
                 GL(c.glTexParameteri(utarget, c.GL_TEXTURE_WRAP_S, glext.GL_CLAMP_TO_BORDER), @src());
                 GL(c.glTexParameteri(utarget, c.GL_TEXTURE_WRAP_T, glext.GL_CLAMP_TO_BORDER), @src());
@@ -579,8 +579,8 @@ pub const Framebuffer = struct {
         return Framebuffer{
             .width = width,
             .height = height,
-            .multisamples = @intCast(u32, multisamples),
-            .texture_swapchain_length = @intCast(u32, length),
+            .multisamples = @intCast(multisamples),
+            .texture_swapchain_length = @intCast(length),
             .texture_swapchain_index = 0,
             .use_multiview = use_multiview,
             .color_texture_swapchain = swapchain,
@@ -590,11 +590,11 @@ pub const Framebuffer = struct {
     }
 
     pub fn deinit(self: *@This(), allocator: Allocator) void {
-        GL(c.glDeleteFramebuffers(@intCast(c_int, self.texture_swapchain_length), self.frame_buffers.ptr), @src());
+        GL(c.glDeleteFramebuffers(@intCast(self.texture_swapchain_length), self.frame_buffers.ptr), @src());
         if (self.use_multiview) {
-            GL(c.glDeleteTextures(@intCast(c_int, self.texture_swapchain_length), self.depth_buffers.ptr), @src());
+            GL(c.glDeleteTextures(@intCast(self.texture_swapchain_length), self.depth_buffers.ptr), @src());
         } else {
-            GL(c.glDeleteRenderbuffers(@intCast(c_int, self.texture_swapchain_length), self.depth_buffers.ptr), @src());
+            GL(c.glDeleteRenderbuffers(@intCast(self.texture_swapchain_length), self.depth_buffers.ptr), @src());
         }
         self.color_texture_swapchain.destroy();
 
@@ -707,10 +707,10 @@ const Scene = struct {
         }
 
         // find lots of cubes
-        const spawn_size = 5.0 + 0.1 * @sqrt(@intToFloat(f32, num_instances));
+        const spawn_size = 5.0 + 0.1 * @sqrt(@as(f32, @floatFromInt(num_instances)));
         const close = 0.4;
         var distances_sqr: [num_instances]f32 = undefined;
-        for (self.cube_positions) |_, i| {
+        for (0..self.cube_positions.len) |i| {
             const pos = while (true) {
                 // pick a random position
                 const rx = (self.randomFloat() - 0.5) * spawn_size;
@@ -739,7 +739,7 @@ const Scene = struct {
 
             distances_sqr[j] = dist_sqr;
             self.cube_positions[j] = pos;
-            self.cube_rotations[j] = @floatToInt(u32, self.randomFloat() * (num_rotations - 0.1));
+            self.cube_rotations[j] = @intFromFloat(self.randomFloat() * (num_rotations - 0.1));
         }
 
         try self.debug_line_program.create(
@@ -792,9 +792,9 @@ const Scene = struct {
                 .stride = @sizeOf(ovr.Matrix4f),
                 .pointer = undefined,
             }} ** 4;
-            for (geometry_instance_layout) |*layout, i| {
-                layout.index = Geometry.va_transform + @intCast(c.GLuint, i);
-                layout.pointer = @intToPtr(?*anyopaque, i * @sizeOf(ovr.Vector4f));
+            for (geometry_instance_layout, 0..) |*layout, i| {
+                layout.index = Geometry.va_transform + @as(c.GLuint, @intCast(i));
+                layout.pointer = @ptrFromInt(i * @sizeOf(ovr.Vector4f));
             }
             setUpBuffer(
                 self.cube.vertex_array_object,
@@ -834,7 +834,7 @@ const Scene = struct {
     pub fn randomFloat(self: *Scene) f32 {
         self.random = 1664525 *% self.random +% 1013904223;
         const bits = 0x3f800000 | (self.random & 0x007FFFFF);
-        return @bitCast(f32, bits) - 1.0;
+        return @as(f32, @bitCast(bits)) - 1.0;
     }
 
     pub fn drawDebugLine(self: *Scene, start: ovr.Vector3f, end: ovr.Vector3f, color: [4]u8) void {
@@ -849,9 +849,7 @@ const Scene = struct {
     }
 };
 
-const Sound = struct {
-
-};
+const Sound = struct {};
 
 const glext = struct {
     const GLCC: std.builtin.CallingConvention =
@@ -863,7 +861,7 @@ const glext = struct {
     };
 
     pub fn getProc(comptime func: ExtFunc) ?func.Signature {
-        const proc = @ptrCast(?func.Signature, c.eglGetProcAddress(func.name.ptr));
+        const proc: ?func.Signature = @ptrCast(c.eglGetProcAddress(func.name.ptr));
         if (proc == null) {
             app_log.warn("Failed to load egl function {s}\n", .{func.name});
         }
@@ -954,7 +952,7 @@ const DebugLine = extern struct {
             .kind = c.GL_FLOAT,
             .normalized = c.GL_FALSE,
             .stride = @sizeOf(DebugLine),
-            .pointer = @intToPtr(?*anyopaque, @offsetOf(DebugLine, "start")),
+            .pointer = @ptrFromInt(@offsetOf(DebugLine, "start")),
         },
         .{
             .index = va_end,
@@ -962,7 +960,7 @@ const DebugLine = extern struct {
             .kind = c.GL_FLOAT,
             .normalized = c.GL_FALSE,
             .stride = @sizeOf(DebugLine),
-            .pointer = @intToPtr(?*anyopaque, @offsetOf(DebugLine, "end")),
+            .pointer = @ptrFromInt(@offsetOf(DebugLine, "end")),
         },
         .{
             .index = va_color,
@@ -970,7 +968,7 @@ const DebugLine = extern struct {
             .kind = c.GL_UNSIGNED_BYTE,
             .normalized = c.GL_TRUE,
             .stride = @sizeOf(DebugLine),
-            .pointer = @intToPtr(?*anyopaque, @offsetOf(DebugLine, "color")),
+            .pointer = @ptrFromInt(@offsetOf(DebugLine, "color")),
         },
     };
 
@@ -1169,7 +1167,7 @@ pub const AndroidApp = struct {
     fn getTimeInSeconds() f64 {
         var ts: std.os.timespec = undefined;
         std.os.clock_gettime(std.os.CLOCK.MONOTONIC, &ts) catch return 0;
-        return (@intToFloat(f64, ts.tv_sec) * 1e9 + @intToFloat(f64, ts.tv_nsec)) * 1e-9;
+        return (@as(f64, @floatFromInt(ts.tv_sec)) * 1e9 + @as(f64, @floatFromInt(ts.tv_nsec))) * 1e-9;
     }
 
     fn handleAndroidEvents(self: *Self) void {
@@ -1187,9 +1185,9 @@ pub const AndroidApp = struct {
                 const vr = ovr.Mobile.enterVrMode(.{
                     .Flags = ovr.MODE_FLAG_FRONT_BUFFER_SRGB | ovr.MODE_FLAG_NATIVE_WINDOW,
                     .Java = self.java,
-                    .Display = @ptrToInt(self.egl.display),
-                    .WindowSurface = @ptrToInt(self.event_window),
-                    .ShareContext = @ptrToInt(self.egl.context),
+                    .Display = @intFromPtr(self.egl.display),
+                    .WindowSurface = @intFromPtr(self.event_window),
+                    .ShareContext = @intFromPtr(self.egl.context),
                 }) catch {
                     app_log.err("Invalid ANativeWindow!", .{});
                     self.event_window = null;
@@ -1251,7 +1249,7 @@ pub const AndroidApp = struct {
                     app_log.info("Ovr event: {} from {} to {}\n", .{ drrc.EventHeader.EventType, drrc.fromDisplayRefreshRate, drrc.toDisplayRefreshRate });
                 },
                 else => {
-                    app_log.info("Ovr event: unknown ({})\n", .{@enumToInt(header.EventType)});
+                    app_log.info("Ovr event: unknown ({})\n", .{@intFromEnum(header.EventType)});
                 },
             }
         }
@@ -1333,7 +1331,7 @@ pub const AndroidApp = struct {
     }
 
     fn updateSimulation(self: *Self, time_since_start: f64) void {
-        const rot = @floatCast(f32, time_since_start);
+        const rot: f32 = @floatCast(time_since_start);
         self.rotation = .{
             .x = rot,
             .y = rot,
@@ -1347,11 +1345,11 @@ pub const AndroidApp = struct {
         // map and update the instance transform buffer
         {
             var rotation_matrices: [Scene.num_rotations]ovr.Matrix4f = undefined;
-            for (rotation_matrices) |*m, i| {
+            for (&rotation_matrices, &scene.rotations) |*m, *r| {
                 m.* = ovr.Matrix4f.createRotation(
-                    scene.rotations[i].x + self.rotation.x,
-                    scene.rotations[i].y + self.rotation.y,
-                    scene.rotations[i].z + self.rotation.z,
+                    r.x + self.rotation.x,
+                    r.y + self.rotation.y,
+                    r.z + self.rotation.z,
                 );
             }
 
@@ -1362,9 +1360,9 @@ pub const AndroidApp = struct {
                 Scene.num_instances * @sizeOf(ovr.Matrix4f),
                 c.GL_MAP_WRITE_BIT | c.GL_MAP_INVALIDATE_BUFFER_BIT,
             ), @src());
-            const instances = @ptrCast(*[Scene.num_instances]ovr.Matrix4f, @alignCast(@alignOf(ovr.Matrix4f), mapped));
+            const instances: *[Scene.num_instances]ovr.Matrix4f = @ptrCast(@alignCast(mapped));
 
-            for (instances) |*tf, i| {
+            for (instances, 0..) |*tf, i| {
                 tf.* = rotation_matrices[scene.cube_rotations[i]];
                 const position = scene.cube_positions[i];
                 tf.M[3] = .{ position.x, position.y, position.z, 1.0 };
@@ -1383,7 +1381,7 @@ pub const AndroidApp = struct {
                 4 * @sizeOf(ovr.Matrix4f),
                 c.GL_MAP_WRITE_BIT | c.GL_MAP_INVALIDATE_BUFFER_BIT,
             ), @src());
-            const matrices = @ptrCast(*[4]ovr.Matrix4f, @alignCast(@alignOf(ovr.Matrix4f), mapped));
+            const matrices: *[4]ovr.Matrix4f = @ptrCast(@alignCast(mapped));
 
             matrices[0] = tracking.Eye[0].ViewMatrix.transpose();
             matrices[1] = tracking.Eye[1].ViewMatrix.transpose();
@@ -1399,7 +1397,7 @@ pub const AndroidApp = struct {
             GL(c.glBindBuffer(c.GL_ARRAY_BUFFER, scene.debug_line_instance_buffer), @src());
             GL(c.glBufferData(
                 c.GL_ARRAY_BUFFER,
-                @intCast(c.GLsizei, scene.debug_lines.items.len * @sizeOf(DebugLine)),
+                @intCast(scene.debug_lines.items.len * @sizeOf(DebugLine)),
                 scene.debug_lines.items.ptr,
                 c.GL_STREAM_DRAW,
             ), @src());
@@ -1410,29 +1408,29 @@ pub const AndroidApp = struct {
         var layer: ovr.LayerProjection2 = .{
             .HeadPose = tracking.HeadPose,
         };
-        for (layer.Textures) |*tex, i| {
+        for (layer.Textures, 0..) |*tex, i| {
             const fb_index: usize = if (self.num_buffers == 1) 0 else i;
             const framebuffer = &self.framebuffers[fb_index];
             tex.ColorSwapChain = framebuffer.color_texture_swapchain;
-            tex.SwapChainIndex = @intCast(c_int, framebuffer.texture_swapchain_index);
+            tex.SwapChainIndex = @intCast(framebuffer.texture_swapchain_index);
             tex.TexCoordsFromTanAngles = tracking.Eye[i].ProjectionMatrix.tanAngleMatrixFromProjection();
         }
         layer.Header.Flags.chromatic_aberration_correction = true;
 
         // render the eye images
-        for (self.framebuffers[0..self.num_buffers]) |*fb, i| {
+        for (self.framebuffers[0..self.num_buffers], 0..) |*fb, i| {
             fb.setCurrent();
 
             GL(c.glUseProgram(scene.program.program), @src());
             GL(c.glBindBufferBase(
                 c.GL_UNIFORM_BUFFER,
-                @intCast(c_uint, scene.program.uniform_bindings[Uniform.scene_matrices]),
+                @intCast(scene.program.uniform_bindings[Uniform.scene_matrices]),
                 scene.scene_matrices,
             ), @src());
 
             // NOTE: view_id will not be present when multiview path is enabled.
             if (scene.program.uniform_locations[Uniform.view_id] >= 0) {
-                GL(c.glUniform1i(scene.program.uniform_locations[Uniform.view_id], @intCast(c_int, i)), @src());
+                GL(c.glUniform1i(scene.program.uniform_locations[Uniform.view_id], @intCast(i)), @src());
             }
 
             GL(c.glEnable(c.GL_SCISSOR_TEST), @src());
@@ -1449,7 +1447,7 @@ pub const AndroidApp = struct {
             GL(c.glBindVertexArray(scene.cube.vertex_array_object), @src());
             GL(c.glDrawElementsInstanced(
                 c.GL_TRIANGLES,
-                @intCast(c_int, scene.cube.index_count),
+                @intCast(scene.cube.index_count),
                 c.GL_UNSIGNED_SHORT,
                 null,
                 Scene.num_instances,
@@ -1461,7 +1459,7 @@ pub const AndroidApp = struct {
             GL(c.glUseProgram(scene.debug_line_program.program), @src());
             GL(c.glBindBufferBase(
                 c.GL_UNIFORM_BUFFER,
-                @intCast(c_uint, scene.debug_line_program.uniform_bindings[Uniform.scene_matrices]),
+                @intCast(scene.debug_line_program.uniform_bindings[Uniform.scene_matrices]),
                 scene.scene_matrices,
             ), @src());
 
@@ -1470,7 +1468,7 @@ pub const AndroidApp = struct {
                 c.GL_LINES,
                 0, // starting index
                 2, // vertex count
-                @intCast(c.GLint, scene.debug_lines.items.len), // instance count
+                @intCast(scene.debug_lines.items.len), // instance count
             ), @src());
 
             scene.debug_lines.clearRetainingCapacity();
@@ -1509,7 +1507,7 @@ pub const AndroidApp = struct {
             };
 
             // AttachCurrentThread resets the thread name, set it after that call.
-            _ = std.os.prctl(.SET_NAME, .{@ptrToInt("AndroidApp.mainLoop")}) catch undefined;
+            _ = std.os.prctl(.SET_NAME, .{@intFromPtr("AndroidApp.mainLoop")}) catch undefined;
         }
         defer _ = self.java.Vm.*.DetachCurrentThread(self.java.Vm);
 
@@ -1532,7 +1530,7 @@ pub const AndroidApp = struct {
             var has_multiview = false;
             var has_texture_border_clamp = false;
 
-            if (@ptrCast(?[*:0]const u8, c.glGetString(c.GL_EXTENSIONS))) |allExtensionsNullTerm| {
+            if (@as(?[*:0]const u8, @ptrCast(c.glGetString(c.GL_EXTENSIONS)))) |allExtensionsNullTerm| {
                 const allExtensions = std.mem.sliceTo(allExtensionsNullTerm, 0);
                 has_multiview =
                     std.mem.indexOf(u8, allExtensions, "GL_OVR_multiview2") != null and
@@ -1548,7 +1546,7 @@ pub const AndroidApp = struct {
 
         GL(c.glDisable(glext.GL_FRAMEBUFFER_SRGB_EXT), @src());
 
-        self.main_thread_tid = @intCast(u32, std.Thread.getCurrentId());
+        self.main_thread_tid = @intCast(std.Thread.getCurrentId());
 
         // init framebuffers
         {

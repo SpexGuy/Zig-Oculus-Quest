@@ -13,7 +13,7 @@ pub const JNI = struct {
         var env: *android.JNIEnv = undefined;
         _ = activity.vm.*.AttachCurrentThread(activity.vm, &env, null);
 
-        var activityClass = env.*.FindClass(env, "android/app/NativeActivity");
+        const activityClass = env.*.FindClass(env, "android/app/NativeActivity");
 
         return Self{
             .activity = activity,
@@ -56,7 +56,7 @@ pub const JNI = struct {
 
         const unicodeKey = self.invokeJni(.CallIntMethod, .{ eventObj, method_get_unicode_char, metaState });
 
-        return @intCast(u21, unicodeKey);
+        return @intCast(unicodeKey);
     }
 
     fn AndroidMakeFullscreen(self: *Self) void {
@@ -116,7 +116,7 @@ pub const JNI = struct {
     pub fn AndroidDisplayKeyboard(self: *Self, show: bool) bool {
         // Based on
         // https://stackoverflow.com/questions/5864790/how-to-show-the-soft-keyboard-on-native-activity
-        var lFlags: android.jint = 0;
+        const lFlags: android.jint = 0;
 
         // Retrieves Context.INPUT_METHOD_SERVICE.
         const ClassContext = self.findClass("android/content/Context");
@@ -174,8 +174,8 @@ pub const JNI = struct {
         const ls_PERM = self.invokeJni(.NewStringUTF, .{perm_name});
 
         const PERMISSION_GRANTED = blk: {
-            var ClassPackageManager = self.findClass("android/content/pm/PackageManager");
-            var lid_PERMISSION_GRANTED = self.invokeJni(.GetStaticFieldID, .{ ClassPackageManager, "PERMISSION_GRANTED", "I" });
+            const ClassPackageManager = self.findClass("android/content/pm/PackageManager");
+            const lid_PERMISSION_GRANTED = self.invokeJni(.GetStaticFieldID, .{ ClassPackageManager, "PERMISSION_GRANTED", "I" });
             break :blk self.invokeJni(.GetStaticIntField, .{ ClassPackageManager, lid_PERMISSION_GRANTED });
         };
 
